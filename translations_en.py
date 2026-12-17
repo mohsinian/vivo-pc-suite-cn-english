@@ -187,6 +187,25 @@ EXPLICIT = {
     'record.tabNameText': 'Transcript',
     'record.textMarkPlaceholder': 'Note this moment',
     'record.waitAiRename': 'Waiting for AI naming',
+    # 7.2.1: cles apparues avec le verrouillage des notes par biometrie et
+    # l'export / import Markdown (absentes de l'en_US officiel de vivo).
+    'note.FvDecryptionPasswordMacBioPrompt': "Touch ID is unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and view the locked note.",
+    'note.FvDecryptionPasswordWinBioPrompt': "Fingerprint and face recognition are unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and view the locked note.",
+    'note.FvDecryptionPasswordWinFacialPrompt': "Face recognition is unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and view the locked note.",
+    'note.FvDecryptionPasswordWinFingerprintPrompt': "Fingerprint recognition is unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and view the locked note.",
+    'note.FvEncryptionPasswordWinBioPrompt': "Fingerprint and face recognition are unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and lock the note.",
+    'note.FvEncryptionPasswordMacBioPrompt': "Touch ID is unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and lock the note.",
+    'note.FvEncryptionPasswordWinFacialPrompt': "Face recognition is unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and lock the note.",
+    'note.FvEncryptionPasswordWinFingerprintPrompt': "Fingerprint recognition is unavailable. To protect your privacy, enter the password for the vivo account, \"{0}\", to verify your identity and lock the note.",
+    'note.confirmDownload': 'Confirm export',
+    'note.copyMarkdown': 'Copy in one click',
+    'note.copyMarkdownFail': 'Copy failed',
+    'note.copyMarkdownSuccess': 'Copied',
+    'note.exportPreview': 'Export preview',
+    'note.exportToMdFail': 'Export failed. Please try again later',
+    'note.importMd': 'Import MD',
+    'note.previewRender': 'Rendered view',
+    'note.previewSource': 'Markdown source',
 }
 
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## v2.1.0 - PC Suite 7.2.1 (partial)
+
+7.2.1 is a full rebuild: every webpack chunk was renumbered, the translation
+tables moved from `locales-*.js` into the window bundles, and a fourth window
+bundle appeared. The pipeline no longer depends on chunk numbers or minified
+variable names.
+
+- Translation table: 227 entries missing from vivo's English table were added
+  (17 of them new in 7.2.1: biometric note locking, Markdown export), written
+  into all four window bundles (`inject_tables.py`).
+- Language switch rewritten as variable-independent patterns (`build_asar.py`).
+- Word-level pass: the translate / leave-alone decisions are carried over
+  through a content-based chunk map (`tools/chunk_map.py`,
+  `tools/retarget_data.py`); embedded JSON blocks are protected from it.
+- Sentence-level patches: 1,127 applied as they were, 247 applied in their new
+  chunk, 290 rewritten for the new build (`tools/retarget_patches.py`),
+  **83 no longer match**.
+- vivo's server-pushed Chinese text is filtered again (connection tips), the
+  tray menu labels are pinned to English, and BlueLM Copilot uses its local,
+  translated welcome and suggestions.
+- Phone Mirroring: the locale switch moved to `vivoScreenUI.dll`.
+- New `tools/verify_build.py`: syntax of every modified file, embedded JSON
+  integrity, language-switch check.
+
+Not done in this release: text introduced in 7.2.1, the 83 unmatched patches,
+and the CSS tweaks for longer English labels.
+
 ## v2.0.0 - PC Suite 7.0.6 support
 
 Continuation of the upstream 7.0.5 project, adapted to the **7.0.6 CN build**

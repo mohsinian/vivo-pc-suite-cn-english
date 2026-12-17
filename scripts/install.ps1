@@ -1,4 +1,4 @@
-# Vivo PC Suite 7.0.6 (CN) - English patch installer
+# Vivo PC Suite 7.2.1 (CN) - English patch installer
 # Run as Administrator:  right-click -> Run with PowerShell (as admin)
 # Or:  powershell -ExecutionPolicy Bypass -File .\install.ps1
 #
@@ -11,7 +11,8 @@
 #   2. closes running vivo processes
 #   3. backs up originals next to themselves with a .old extension (first run only)
 #   4. installs the two translated .asar files (hash-checked copy)
-#   5. switches the Phone Mirroring window (vivoScreen.exe) to English
+#   5. switches the Phone Mirroring window to English (vivoScreenUI.dll in 7.2.1+,
+#      vivoScreen.exe in 7.0.x)
 #   6. sets %APPDATA%\pcsuite\config.ini to 1033 / en_US
 #   7. restarts vivo PC Suite
 #
@@ -73,7 +74,8 @@ Write-Host "Install folder: $root"
 
 $asar   = Join-Path $root 'resources\app.asar'
 $vcAsar = Join-Path $root 'vivoControl\resources\app.asar'
-$screen = Join-Path $root 'vivoScreen\vivoScreen.exe'
+$screen = Join-Path $root 'vivoScreen\vivoScreenUI.dll'      # 7.2.1+
+if (-not (Test-Path $screen)) { $screen = Join-Path $root 'vivoScreen\vivoScreen.exe' }  # 7.0.x
 $here   = $PSScriptRoot
 $newMain = Join-Path $here 'app.asar'
 $newVc   = Join-Path $here 'app_vc.asar'

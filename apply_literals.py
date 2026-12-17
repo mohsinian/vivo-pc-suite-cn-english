@@ -16,10 +16,34 @@ SKIP_FILES = {
     'dist/electron/174.js', 'dist/electron/188.js',
 }
 
+# argument d'un module webpack `exports=JSON.parse('...')` : les deux styles
+# de guillemets, echappements respectes.
+JSON_PAYLOAD = re.compile(
+    r"JSON\.parse\((?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")\)")
+
+
+def is_lottie(n):
+    """Vrai seulement si le chunk est un blob JSON Lottie/Bodymovin autonome.
+    Les ids de chunks webpack sont reattribues a chaque version de l'app :
+    ne jamais se fier au nom seul. Relit l'asar seul (appele pour 2 noms)."""
+    with open(ASAR, 'rb') as fh:
+        h = fh.read(16)
+        hs = struct.unpack('<I', h[12:16])[0]
+        fh.seek(16)
+        hdr = json.loads(fh.read(hs).decode('utf-8'))
+        base = 12 + ((4 + hs + 3) // 4 * 4)
+        node = hdr['files']
+        for part in n.split('/')[:-1]:
+            node = node[part]['files']
+        m = node[n.rsplit('/', 1)[-1]]
+        fh.seek(base + int(m['offset']))
+        head = fh.read(min(4096, int(m['size']))).decode('utf-8', 'replace')
+    return 'JSON.parse(' in head and ('"layers"' in head or '\\"layers\\"' in head)
+
 
 def is_skipped(n):
     if n in SKIP_FILES:
-        return True
+        return is_lottie(n)
     bn = n.rsplit('/', 1)[-1]
     return n.startswith('dist/electron/locales-') and bn.endswith('.js')
 
@@ -103,7 +127,27 @@ def main():
         print('skip.json:', {k: len(v) for k, v in skipset.items()})
 
     def iskip(fn, s):
-        return s in skipset.get(fn, ())
+        return in_json(fn, s) or s in skipset.get(fn, ())
+
+    # blocs JSON embarques (modules webpack `exports=JSON.parse('...')`) : depuis
+    # 7.2.1 les tables de TOUTES les langues vivent dans les bundles. Un
+    # apostrophe injecte dans un payload entre guillemets simples casserait la
+    # syntaxe du bundle entier ; on ne touche jamais a l'interieur (les tables
+    # sont traitees par inject_locales, le reste par patches directs).
+    import bisect
+    _json_ranges = {}
+
+    def json_starts(fn):
+        if fn not in _json_ranges:
+            t = txt(fn)
+            rs = [(m.start(), m.end()) for m in JSON_PAYLOAD.finditer(t)]
+            _json_ranges[fn] = (rs, [a for a, _ in rs])
+        return _json_ranges[fn]
+
+    def in_json(fn, s):
+        rs, starts = json_starts(fn)
+        i = bisect.bisect_right(starts, s) - 1
+        return i >= 0 and rs[i][0] < s < rs[i][1]
 
     for lit, en in mp.items():
         allow = set(mf.get(lit, [])) or None
@@ -122,6 +166,10 @@ def main():
             fn = o['f']
             bn = fn.rsplit('/', 1)[-1]
             if allow and bn not in allow:
+                continue
+            # l'index vient d'une version precedente : les chunks numerotes sont
+            # renumerotes a chaque build, un fichier absent n'est pas une erreur.
+            if fn not in entries:
                 continue
             s = o['i'] + 1
             e = s + len(skey)
@@ -148,8 +196,7 @@ def main():
             nonlocal used
             for fn in names:
                 if fn not in entries:
-                    print('ECHEC fichier inconnu', fn)
-                    return False
+                    continue
                 t = txt(fn)
                 for q in ('"', "'", '`'):
                     # on n'ecarte q que s'il est present NON echappe dans la
@@ -186,8 +233,7 @@ def main():
             nonlocal used
             for fn in names:
                 if fn not in entries:
-                    print('ECHEC fichier inconnu', fn)
-                    return False
+                    continue
                 t = txt(fn)
                 for q in ('"', "'", '`'):
                     if re.search(r'(?<!\\)' + re.escape(q), skey):
@@ -302,19 +348,45 @@ def main():
 
 
     # patches directs (idempotents)
+    def cur(g):
+        return changed[g] if g in changed else txt(g)
+
+    SEARCH_FILES = [n for n in sorted(entries)
+                    if n.startswith('dist/electron/') and n.endswith(('.js', '.html'))]
     failed_patches = []
+    relocated = []
     for p in patches:
         fn = p['file']
-        t = changed.get(fn) or txt(fn)
+        exp = p.get('expect', 1)
+        t = cur(fn) if fn in entries else ''
         c = t.count(p['old'])
+        if c == 0 and p['new'] in t and len(p['new']) >= 40:
+            continue  # deja applique (texte long caracteristique)
+        if c != exp and c == 0:
+            # vivo renumerote ses chunks a chaque build : le texte a pu demenager
+            # dans un autre bundle. On ne deplace que si le total trouve ailleurs
+            # est EXACT, et chaque deplacement est signale pour verification.
+            hits = [(g, cur(g).count(p['old'])) for g in SEARCH_FILES if g != fn]
+            hits = [(g, n) for g, n in hits if n]
+            if hits and sum(n for _, n in hits) == exp:
+                for g, n in hits:
+                    changed[g] = cur(g).replace(p['old'], p['new'])
+                relocated.append(dict(p, moved_to=[g for g, _ in hits]))
+                print('patch deplace: %s -> %s x%d  %r' % (
+                    fn.rsplit('/', 1)[-1], ','.join(g.rsplit('/', 1)[-1] for g, _ in hits), exp, p['old'][:50]))
+                continue
         if c == 0 and p['new'] in t:
             continue
-        if c != p.get('expect', 1):
-            print('ECHEC patch %s count=%d attendu=%s  old=%r' % (fn, c, p.get('expect', 1), p['old'][:60]))
+        if c != exp:
+            print('ECHEC patch %s count=%d attendu=%s  old=%r' % (fn, c, exp, p['old'][:60]))
             failed_patches.append(p)
             continue
         changed[fn] = t.replace(p['old'], p['new'])
         print('patch ok: %s x%d  %r' % (fn.rsplit('/', 1)[-1], c, p['old'][:60]))
+    if relocated:
+        json.dump(relocated, open(os.path.join(HERE, 'relocated_patches.json'), 'w', encoding='utf-8'),
+                  ensure_ascii=False, indent=1)
+        print('patches DEPLACES vers un autre chunk: %d (-> relocated_patches.json)' % len(relocated))
     if failed_patches:
         json.dump(failed_patches, open(os.path.join(HERE, 'failed_patches.json'), 'w', encoding='utf-8'),
                   ensure_ascii=False, indent=1)

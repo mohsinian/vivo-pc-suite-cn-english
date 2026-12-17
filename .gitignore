@@ -11,3 +11,6 @@ vc_patched/
 missing_keys.json
 my_build_artifacts/
 *.new
+en_US_tables.json
+failed_patches.json
+relocated_patches.json

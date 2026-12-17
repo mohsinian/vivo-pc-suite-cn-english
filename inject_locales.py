@@ -83,7 +83,85 @@ def escape_js(s):
     return ''.join(out)
 
 
+# ---------------------------------------------------------------------------
+# 7.2.1+ : disposition « embedded ». locales-en_US.js ne contient plus que la
+# carte de modules ; les tables JSON de toutes les langues sont embarquees dans
+# les bundles de fenetres. On ne remplace donc pas locales-en_US.js : on ecrit
+# les tables en_US completees dans en_US_tables.json, que inject_tables.py
+# applique aux bundles de patched/ (APRES apply_literals.py, qui vide patched/).
+# ---------------------------------------------------------------------------
+sys.path.insert(0, HERE)
+from locale_tables import ground_truth
+
+OUT_TABLES = os.path.join(HERE, 'en_US_tables.json')
+
+
+def _read(name):
+    with open(ASAR, 'rb') as fh:
+        h = fh.read(16)
+        hs = struct.unpack('<I', h[12:16])[0]
+        fh.seek(16)
+        hdr = json.loads(fh.read(hs).decode('utf-8'))
+        base = 12 + ((4 + hs + 3) // 4 * 4)
+        node = hdr['files']
+        for part in name.split('/')[:-1]:
+            node = node[part]['files']
+        m = node[name.rsplit('/', 1)[-1]]
+        fh.seek(base + int(m['offset']))
+        return fh.read(int(m['size'])).decode('utf-8')
+
+
+def embedded_tables():
+    """(zh_CN, en_US) {ns: {cle: valeur}} pour la disposition embedded,
+    (None, None) pour la disposition inline d'origine."""
+    try:
+        stub_en = _read(TARGET)
+        if len(stub_en) > 5000:
+            return None, None  # tables inline : flux d'origine
+        keyed = _read('dist/electron/child-window.js')
+        zh = ground_truth(keyed, _read('dist/electron/locales-zh_CN.js'))
+        en = ground_truth(keyed, stub_en)
+    except (KeyError, AttributeError, OSError):
+        return None, None
+    if not zh or not en:
+        return None, None
+    return zh, en
+
+
+def main_embedded():
+    zh, en = embedded_tables()
+    trans = translations_en.build()
+    merged, inserts, uncovered = {}, 0, []
+    for ns, zo in zh.items():
+        eo = dict(en.get(ns, {}))
+        for k, v in zo.items():
+            if k in eo:
+                continue
+            tr = trans.get(ns + '.' + k)
+            if tr is None:
+                uncovered.append((ns + '.' + k, v))
+                continue
+            eo[k] = tr
+            inserts += 1
+        merged[ns] = eo
+    print('embedded: manquantes: %d  traductions: %d' % (inserts + len(uncovered), len(trans)))
+    if uncovered:
+        print('ABANDON: traductions incompletes (%d) - ajouter a translations_en.py' % len(uncovered))
+        for k, v in uncovered[:40]:
+            print('   ', k, '=', v)
+        return 1
+    json.dump(merged, open(OUT_TABLES, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+    with open(OUT, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(_read(TARGET))  # carte de modules : laissee telle quelle
+    print('insertions:', inserts, '| cles en_US:', sum(len(v) for v in merged.values()))
+    print('ecrit:', OUT_TABLES)
+    print('ecrit:', OUT)
+    return 0
+
+
 def main():
+    if embedded_tables()[0]:
+        return main_embedded()
     missing = json.load(open(os.path.join(HERE, 'missing_keys.json'), encoding='utf-8'))
     trans = translations_en.build()
     non_covers = sorted(set(missing) - set(trans))

@@ -1,6 +1,6 @@
 ﻿# -*- coding: utf-8 -*-
 """Reconstruit app.asar depuis la sauvegarde originale + tous les patches (Phase 1 + Phase 2 locales)."""
-import json, struct, hashlib, sys, os, shutil
+import json, struct, hashlib, sys, os, shutil, re
 
 SRC = os.environ.get('PC_ASAR_SRC') or r'E:\Program Files\vivo\_backup_vivo_original_20260930\app.asar'
 DST = os.environ.get('PC_ASAR_DST') or r'E:\Program Files\vivo\pcsuite\resources\app.asar'
@@ -12,28 +12,25 @@ NEW_LOCALES = os.path.join(HERE, 'locales-en_US.js.new')
 # fichiers ABSENTS de la sauvegarde originale mais ajoutes au header :
 # TinyMCE demande en_US_in (getEditorLanguage ajoute "_in" hors export) et
 # seul zh_CN_in.js existait -> cles vivo affichees telles quelles.
-ADD = {
-    'dist/electron/static/tinymce/202609111200/langs/en_US_in.js':
-        os.path.join(HERE, 'tinymce_langs_en_US_in.js'),
-}
+# Fichiers ajoutes a l'archive : aucun pour l'instant (le pack de langue
+# TinyMCE de 7.0.x visait un dossier date par vivo qui n'existe plus).
+ADD = {}
 
-EDITS = {
-    'dist/electron/renderer.js': [
-        ('if(!n)return' + DQ + 'zh_CN', 'if(!n)return' + DQ + 'en_US'),
-        ('n?o():' + DQ + 'zh_CN', 'n?o():' + DQ + 'en_US'),
-        ('n?' + DQ + 'en_US' + DQ + ':' + DQ + 'zh_CN', 'n?' + DQ + 'en_US' + DQ + ':' + DQ + 'en_US'),
-    ],
-    'dist/electron/child-window.js': [
-        ('if(!l)return' + DQ + 'zh_CN', 'if(!l)return' + DQ + 'en_US'),
-        ('l?c():' + DQ + 'zh_CN', 'l?c():' + DQ + 'en_US'),
-        ('l?' + DQ + 'en_US' + DQ + ':' + DQ + 'zh_CN', 'l?' + DQ + 'en_US' + DQ + ':' + DQ + 'en_US'),
-    ],
-    'dist/electron/module-share-preview.js': [
-        ('if(!l)return' + DQ + 'zh_CN', 'if(!l)return' + DQ + 'en_US'),
-        ('l?c():' + DQ + 'zh_CN', 'l?c():' + DQ + 'en_US'),
-        ('l?' + DQ + 'en_US' + DQ + ':' + DQ + 'zh_CN', 'l?' + DQ + 'en_US' + DQ + ':' + DQ + 'en_US'),
-    ],
-}
+WINDOW_BUNDLES = (
+    'dist/electron/renderer.js', 'dist/electron/child-window.js',
+    'dist/electron/module-share-preview.js', 'dist/electron/camera-preview~notice-prompt.js',
+)
+
+# Bascule de langue de vue-i18n : trois points de decision, ecrits sans dependre
+# des noms de variables minifiees (ils changent a chaque build de vivo) et sans
+# dependre des numeros de chunks. Meme longueur apres remplacement.
+ZH, EN = DQ + 'zh_CN' + DQ, DQ + 'en_US' + DQ
+EDITS_RX = [
+    r'return' + ZH + r';const ',
+    r'\(\):' + ZH + r',(?=[A-Za-z_$][\w$]*=new )',
+    r'\?' + EN + r':' + ZH + r',messages:\{\}',
+]
+EDITS = {name: EDITS_RX for name in WINDOW_BUNDLES}
 
 REPLACE = {
     'dist/electron/locales-en_US.js': NEW_LOCALES,
@@ -125,17 +122,15 @@ def main():
                     f.seek(old_base + int(meta['offset']))
                     text = f.read(int(meta['size'])).decode('utf-8')
                     base_size = int(meta['size'])
-                for old, new in EDITS[name]:
-                    cnt = text.count(old)
-                    if cnt == 0 and text.count(new) > 0:
+                for old in EDITS[name]:
+                    new = old.replace('zh_CN', 'en_US')
+                    cnt = len(re.findall(old, text))
+                    if cnt == 0 and re.search(new, text):
                         continue
                     if cnt != 1:
                         print('ECHEC motif %s %r count=%d' % (name, old, cnt))
                         return 1
-                    if len(old) != len(new):
-                        print('ECHEC longueur motif')
-                        return 1
-                    text = text.replace(old, new, 1)
+                    text = re.sub(old, lambda m: m.group(0).replace('zh_CN', 'en_US'), text, count=1)
                 data = text.encode('utf-8')
                 if len(data) != base_size:
                     print('ECHEC taille apres edition', name, base_size, len(data))
@@ -245,7 +240,7 @@ def main():
                    'dist/electron/build-config.json', 'dist/electron/app-modules.js',
                    'dist/electron/locales-en_US.js', 'dist/electron/renderer.js']
         for name in samples:
-            if name in modified:
+            if name in modified or name not in cdict:
                 continue
             m2 = cdict[name]
             with open(SRC, 'rb') as f1:
